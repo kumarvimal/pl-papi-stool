@@ -1,4 +1,4 @@
-import sys
+import shlex
 
 import invoke
 
@@ -37,6 +37,9 @@ def test(ctx):
 
 
 @invoke.task
-def validate(ctx):
+def validate(ctx: invoke.Context, config: str = "") -> None:
+    command = "npm run shopify -- app config validate --json"
+    if config:
+        command += f" --config {shlex.quote(config)}"
     with ctx.cd(APP_DIR):
-        ctx.run('shopify app config validate --json', pty=True, echo=True)
+        ctx.run(command, pty=True, echo=True)

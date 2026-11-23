@@ -1,18 +1,29 @@
 import shlex
+import sys
 from pathlib import Path
 
 import invoke
 
 
 @invoke.task
-def readonly_prod(ctx, port: int = 15432, duration: str = "1h"):
+def readonly_prod(ctx: invoke.Context, port: int = 15432, duration: str = "1h") -> None:
     """Connect to the read-only production Product API database through Hoop."""
-    ctx.run(
+    result = ctx.run(
         "parcellab-infra --env prod proxy connect readonly-product-api-prod "
         f"--port {int(port)} --duration {shlex.quote(duration)}",
         pty=True,
         echo=True,
+        in_stream=False,
+        warn=True,
     )
+    if result.failed:
+        output = result.stdout.lower()
+        if "unauthenticated" in output or "jwt is expired" in output:
+            sys.stderr.write(
+                "Hoop login is missing or expired. Run "
+                "parcellab-infra --env prod proxy login, then retry.\n"
+            )
+        raise invoke.Exit(code=result.exited)
 
 
 @invoke.task
@@ -28,9 +39,19 @@ def setup_atlas(ctx):
     ctx.run("atlas deployments setup mongo-atlas-papi --type local --force --port 27017", pty=True, echo=True)
 
 @invoke.task
-def atlas_start(ctx):
-    ctx.run("python manage.py seed --track", pty=True, echo=True)
-    ctx.run("atlas deployments search indexes create default --type local --deploymentName mongo-atlas-papi -f ./track/data/indexes/trackings.json", pty=True)
+def atlas_start(ctx: invoke.Context) -> None:
+    """Start local Atlas MongoDB, seed tracking data, and ensure search indexes."""
+    result = ctx.run(
+        "atlas deployments start mongo-atlas-papi --type LOCAL",
+        pty=True,
+        echo=True,
+        hide=True,
+        warn=True,
+    )
+    if result.failed and "deployment is in unexpected state: IDLE" not in result.stdout:
+        raise invoke.UnexpectedExit(result)
+    ctx.run("uv run python manage.py seed --track", pty=True, echo=True)
+    ctx.run("make ensure_search_indexes", pty=True, echo=True)
 
 @invoke.task
 def atlas_delete(ctx):
@@ -42,9 +63,12 @@ def atlas_stop(ctx):
     ctx.run("atlas deployments stop mongo-atlas-papi", pty=True, echo=True)
 
 @invoke.task
-def mongo_restart(ctx):
-    ctx.run("brew services stop mongodb-community", pty=True)
-    ctx.run("brew services start mongodb-community", pty=True)
+def mongo_restart(ctx: invoke.Context) -> None:
+    """Restart the local Atlas MongoDB deployment."""
+    ctx.run("atlas deployments stop mongo-atlas-papi --type LOCAL", pty=True, echo=True)
+    ctx.run(
+        "atlas deployments start mongo-atlas-papi --type LOCAL", pty=True, echo=True
+    )
 
 
 @invoke.task

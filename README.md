@@ -4,6 +4,12 @@
 [`st`](https://pypi.org/project/stool/). Run commands from the `product-api`
 repository root with `st`; do not execute command files directly.
 
+## Local AWS services
+
+Use `st localstack.start` and `st localstack.stop` to manage a shared local AWS
+emulator. Commands do not edit `.env`. See [LocalStack setup](docs/localstack.md)
+for prerequisites, the UI, creating resources, and switching to actual AWS.
+
 ## Discover commands
 
 ```bash
@@ -124,3 +130,17 @@ make lint
 Keep test code and fixtures out of command modules. Reusable fixture data can
 live under `_stool/data/`; longer operational documentation belongs in
 `_stool/docs/`.
+
+## Local Celery worker
+
+From the repository root or the worktree you are testing, run:
+
+```bash
+st celery.start
+```
+
+Runs in the foreground; stop with Ctrl+C. Uses the solo pool to avoid macOS
+fork crashes, and explicitly sets `PYTHONPATH` to the current directory so a
+shared virtual environment does not import another worktree. Consumes the
+`celery`, `high-priority`, `app-tasks`, `export`, and `agents` queues. Stop the
+previous worker before starting this one.
